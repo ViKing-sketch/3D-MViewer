@@ -190,6 +190,26 @@ int validate_package(const std::string& path, std::string& report) {
         }
         const auto lod_id_list = glb_element_ids(lod0);
         const std::set<std::int64_t> lod_ids(lod_id_list.begin(), lod_id_list.end());
+        bool expect_lod1 = false;
+        if (const Json* mesh = field(manifest, "mesh")) {
+          if (const Json* lods = field(*mesh, "lods")) {
+            for (const Json& item : lods->arr) {
+              if (item.as_string() == "lod1") expect_lod1 = true;
+            }
+          }
+        }
+        if (expect_lod1) {
+          GlbContents lod1;
+          if (!read_glb(root / "mesh" / "lod1.glb", lod1, glb_error)) {
+            errors.push_back(glb_error.empty() ? "lod1.glb is missing" : glb_error);
+          } else {
+            const auto ids = glb_element_ids(lod1);
+            const std::set<std::int64_t> lod1_ids(ids.begin(), ids.end());
+            if (lod1_ids != lod_ids) {
+              errors.push_back("lod1.glb element ids do not match lod0.glb");
+            }
+          }
+        }
         std::set<std::string> guids;
         auto elements = db.prepare(
             "SELECT id, guid, mesh_node, brep_ref, bbox_min_x, bbox_min_y, bbox_min_z, bbox_max_x, "

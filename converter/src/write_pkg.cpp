@@ -1,6 +1,7 @@
 #include "write_pkg.hpp"
 
 #include "discipline.hpp"
+#include "lod_mesh.hpp"
 #include "mesh_stream.hpp"
 #include "scene.hpp"
 
@@ -785,6 +786,8 @@ void write_scene_package(Scene& scene, const ConvertOptions& options,
   int node = 1;
   int brep = 0;
   int triangles = 0;
+  int lod1_triangles = 0;
+  bool wrote_lod1 = false;
   int with_mesh = 0;
   for (Element& element : scene.elements) {
     if (!element.has_mesh) continue;
@@ -804,10 +807,44 @@ void write_scene_package(Scene& scene, const ConvertOptions& options,
     for (Element& element : scene.elements) {
       if (!element.has_mesh) continue;
       meshed.push_back(&element);
-      write_glb_file(scene, staging / "mesh" / "elements" / (std::to_string(element.id) + ".glb"),
-                     {&element}, false);
+    }
+    struct CoarseHold {
+      Element* element = nullptr;
+      TriMesh mesh;
+    };
+    std::vector<CoarseHold> coarse;
+    if (options.lod >= 2) {
+      const double cell = lod1_cell_m(options.linear_deflection_m);
+      coarse.reserve(meshed.size());
+      for (Element* element : meshed) {
+        prepare_mesh_for_write(scene, *element);
+        CoarseHold hold;
+        hold.element = element;
+        hold.mesh = coarse_lod(element->mesh, cell);
+        coarse.push_back(std::move(hold));
+      }
+    }
+    for (Element* element : meshed) {
+      write_glb_file(scene, staging / "mesh" / "elements" / (std::to_string(element->id) + ".glb"),
+                     {element}, false);
     }
     write_glb_file(scene, staging / "mesh" / "lod0.glb", meshed, true);
+    if (options.lod >= 2) {
+      std::vector<Element*> lod1;
+      lod1.reserve(coarse.size());
+      for (CoarseHold& hold : coarse) {
+        if (hold.mesh.indices.size() < 3 || hold.element == nullptr) continue;
+        hold.element->mesh = std::move(hold.mesh);
+        hold.element->mesh_local = true;
+        hold.element->has_mesh = true;
+        lod1_triangles += static_cast<int>(hold.element->mesh.indices.size() / 3);
+        lod1.push_back(hold.element);
+      }
+      if (!lod1.empty()) {
+        write_glb_file(scene, staging / "mesh" / "lod1.glb", lod1, true);
+        wrote_lod1 = true;
+      }
+    }
     clear_mesh_scratch(scene);
     for (const Element& element : scene.elements) {
       if (element.exact_brep.empty()) continue;
@@ -858,6 +895,7 @@ void write_scene_package(Scene& scene, const ConvertOptions& options,
                Json::integer(static_cast<std::int64_t>(scene.elements.size()) - with_mesh));
     counts.set("elements_failed", Json::integer(scene.failed));
     counts.set("triangles_lod0", Json::integer(triangles));
+    if (wrote_lod1) counts.set("triangles_lod1", Json::integer(lod1_triangles));
     counts.set("warnings", Json::integer(static_cast<std::int64_t>(scene.warnings.size())));
     manifest.set("counts", std::move(counts));
     manifest.set("completeness", Json::string(scene.completeness_ok ? "ok" : "incomplete"));
@@ -867,6 +905,7 @@ void write_scene_package(Scene& scene, const ConvertOptions& options,
     mesh.set("angular_deflection_rad", Json::real(options.angular_deflection_rad));
     Json lods = Json::array();
     lods.push(Json::string("lod0"));
+    if (wrote_lod1) lods.push(Json::string("lod1"));
     mesh.set("lods", std::move(lods));
     mesh.set("instancing", Json::boolean(false));
     mesh.set("coordinate_space", Json::string("local_origin_metres_float32"));
