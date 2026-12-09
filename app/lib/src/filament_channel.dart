@@ -95,6 +95,16 @@ class FilamentCommands {
     return channel.invokeMethod<void>('setSection', section.toJson());
   }
 
+  /// Loads [root], then sends [section] again.
+  ///
+  /// `load` rebuilds the scene. A same-path reload and a floor×discipline tile
+  /// switch both call it without a new [SectionView], so the clip has to be
+  /// sent after the load or the open panel stops cutting.
+  Future<void> loadWithSection(String root, SectionView section) async {
+    await load(root);
+    await setSection(section);
+  }
+
   /// Live orbit or walk eye, in Filament Y-up metres. Null when this target
   /// has no platform view.
   Future<FilamentCamera?> cameraPose() async {
