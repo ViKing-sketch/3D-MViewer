@@ -240,6 +240,40 @@ void main() {
     expect(server.requestRanges, contains('bytes=6-'));
     await tester.runAsync(server.close);
   });
+
+  test(
+    'a named view travels with its package and an orphan view does not',
+    () async {
+      final root = Directory.systemTemp.createTempSync('fbv-sync-views-');
+      final source = Directory(p.join(root.path, 'source'))..createSync();
+      final dest = Directory(p.join(root.path, 'dest'))..createSync();
+      File(p.join(source.path, 'wall.fbvpkg')).writeAsBytesSync([1, 2, 3]);
+      File(
+        p.join(source.path, 'wall.fbvpkg.views.json'),
+      ).writeAsStringSync('{"views":[{"name":"вход"}]}');
+      File(p.join(source.path, 'orphan.views.json')).writeAsStringSync('no');
+
+      final server = await SyncServer.start(source.path);
+      try {
+        final pulled = await pullLibrary(dest.path, server.base);
+        expect(pulled.copied, 2);
+        expect(
+          File(p.join(dest.path, 'wall.fbvpkg.views.json')).readAsStringSync(),
+          '{"views":[{"name":"вход"}]}',
+        );
+        expect(
+          File(p.join(dest.path, 'orphan.views.json')).existsSync(),
+          isFalse,
+        );
+        expect(syncCatalog(source.path).files.map((file) => file.path), [
+          'wall.fbvpkg',
+          'wall.fbvpkg.views.json',
+        ]);
+      } finally {
+        await server.close();
+      }
+    },
+  );
 }
 
 Future<({int status, String? range, List<int> body})> _ranged(
