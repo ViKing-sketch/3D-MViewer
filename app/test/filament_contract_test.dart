@@ -104,6 +104,32 @@ void main() {
     expect((calls[4].arguments as Map)['preset'], 'top');
   });
 
+  test('packaged section materials discard in the depth pass', () {
+    for (final name in ['section.filamat', 'section_ghost.filamat']) {
+      final bytes = File(
+        'android/app/src/main/assets/materials/$name',
+      ).readAsBytesSync();
+      expect(_customDepthFlag(bytes), 1, reason: name);
+    }
+  });
+
+  test('a scene reload sends the current section after load', () async {
+    const channel = MethodChannel('fbv/filament/reload');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    final commands = FilamentCommands(channel);
+    const section = SectionView(enabled: true, axis: 'z', offset: 0.5);
+    await commands.loadWithSection('/tmp/pkg', section);
+    expect(calls.map((call) => call.method).toList(), ['load', 'setSection']);
+    expect((calls[1].arguments as Map)['enabled'], isTrue);
+    expect((calls[1].arguments as Map)['axis'], 'z');
+    expect((calls[1].arguments as Map)['offset'], 0.5);
+  });
+
   test('walk stick axes are four finite channels', () async {
     const channel = MethodChannel('fbv/filament/sticks');
     final calls = <MethodCall>[];
@@ -123,6 +149,23 @@ void main() {
     expect(args['yaw'], 1);
     expect(args['pitch'], -0.2);
   });
+}
+
+/// MAT_CSDP in the filamat package. 0 makes Filament pick with the default
+/// depth shader, which does not discard, so a tap hits clipped triangles.
+int _customDepthFlag(List<int> bytes) {
+  var offset = 0;
+  while (offset + 12 <= bytes.length) {
+    final name = String.fromCharCodes(bytes.sublist(offset, offset + 8));
+    final size =
+        bytes[offset + 8] |
+        (bytes[offset + 9] << 8) |
+        (bytes[offset + 10] << 16) |
+        (bytes[offset + 11] << 24);
+    if (name == 'PDSC_TAM') return bytes[offset + 12];
+    offset += 12 + size;
+  }
+  fail('MAT_CSDP chunk was not found');
 }
 
 Uint8List _bytes(File file) => Uint8List.fromList(file.readAsBytesSync());

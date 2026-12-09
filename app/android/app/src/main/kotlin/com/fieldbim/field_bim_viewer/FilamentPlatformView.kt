@@ -144,7 +144,7 @@ class FilamentPlatformView(
     private val mappedBuffers = ArrayList<MappedByteBuffer>()
     private val elementByEntity = HashMap<Int, Long>()
     private val records = HashMap<Long, ElementGeom>()
-    private val originals = HashMap<Int, MaterialInstance>()
+    private val originals = HashMap<Int, ArrayList<MaterialInstance>>()
     private val inScene = HashSet<Int>()
     private val readyRenderables = IntArray(128)
     private val gpuQueue = ArrayList<File>()
@@ -707,17 +707,25 @@ class FilamentPlatformView(
     }
 
     private fun resetViewerState() {
-        val wasSection = sectionEnabled || sectionActive
-        sectionEnabled = false
-        sectionNearAmount = 0.0
-        sectionAxis = "x"
-        sectionFlip = false
-        sectionOffset = 0f
-        sectionBox = false
-        sectionInset = 0f
-        sectionActive = false
-        liveClip = null
-        sentClip = null
+        // load() always comes through here, including a same-path reload and a
+        // floor×discipline tile switch. The clip stays; clearModels() drops the
+        // GPU binding when the meshes themselves are destroyed.
+        val section = SectionClip.Request(
+            enabled = sectionEnabled,
+            near = sectionNearAmount,
+            axis = sectionAxis,
+            flip = sectionFlip,
+            offset = sectionOffset,
+            box = sectionBox,
+            inset = sectionInset,
+        ).afterSceneReload()
+        sectionEnabled = section.enabled
+        sectionNearAmount = section.near
+        sectionAxis = section.axis
+        sectionFlip = section.flip
+        sectionOffset = section.offset
+        sectionBox = section.box
+        sectionInset = section.inset
         publishedAt = Float.NaN
         publishedHalf = Float.NaN
         preset = "iso"
@@ -732,7 +740,6 @@ class FilamentPlatformView(
         manipulator = null
         gesture = null
         dollyPending = 0f
-        if (wasSection) Log.i(TAG, "section enabled=false")
     }
 
     private fun readGeoms(file: File): List<ElementGeom> {
@@ -784,6 +791,7 @@ class FilamentPlatformView(
         plan.proxy?.let { retainedBuffers.add(it.buffer) }
         reportProgress()
         pumpQueue()
+        if (sectionEnabled) syncSection(log = false)
     }
 
     private fun pumpQueue() {
@@ -1289,7 +1297,8 @@ class FilamentPlatformView(
                 scene.remove(entity)
             }
             if (instance == 0 || !show) continue
-            val original = originals.getOrPut(entity) { rm.getMaterialInstanceAt(instance, 0) }
+            val saved = rememberOriginals(rm, instance, entity)
+            val original = saved.firstOrNull() ?: continue
             if (sectionActive && sectionBody != null) {
                 val proxy = entity in proxyEntities
                 val inward = !proxy && id in inwardIds
@@ -1300,7 +1309,7 @@ class FilamentPlatformView(
                     inward -> sectionBodyInward
                     else -> sectionBody
                 } ?: sectionBody!!
-                rm.setMaterialInstanceAt(instance, 0, painted)
+                bindClip(rm, instance, painted)
                 continue
             }
             val ghost = xray && id != selected && xrayInstance != null
@@ -1325,6 +1334,39 @@ class FilamentPlatformView(
                     }
                 }
             }
+            restoreUnclipped(rm, instance, saved)
+        }
+    }
+
+    private fun rememberOriginals(
+        rm: RenderableManager,
+        instance: Int,
+        entity: Int,
+    ): List<MaterialInstance> {
+        originals[entity]?.let { return it }
+        val saved = ArrayList<MaterialInstance>()
+        for (primitive in SectionClip.clipPrimitives(rm.getPrimitiveCount(instance))) {
+            saved.add(rm.getMaterialInstanceAt(instance, primitive))
+        }
+        originals[entity] = saved
+        return saved
+    }
+
+    /** Clip every primitive. Primitive 0 alone leaves the rest of a mesh uncut. */
+    private fun bindClip(rm: RenderableManager, instance: Int, painted: MaterialInstance) {
+        for (primitive in SectionClip.clipPrimitives(rm.getPrimitiveCount(instance))) {
+            rm.setMaterialInstanceAt(instance, primitive, painted)
+        }
+    }
+
+    /** Put primitives after the first back after a clip. Primitive 0 is handled by the caller. */
+    private fun restoreUnclipped(
+        rm: RenderableManager,
+        instance: Int,
+        saved: List<MaterialInstance>,
+    ) {
+        for (primitive in 1 until saved.size) {
+            rm.setMaterialInstanceAt(instance, primitive, saved[primitive])
         }
     }
 
@@ -1929,14 +1971,17 @@ class FilamentPlatformView(
         liveClip = clip
         val previous = sentClip
         if (previous == null || !previous.matches(clip)) {
-            sentClip = clip
-            eachSection { pushClip(it, clip) }
+            var pushed = true
+            eachSection { instance ->
+                if (!pushClip(instance, clip)) pushed = false
+            }
+            if (pushed) sentClip = clip
         }
         publishSection(clip.reach, clip.boxSpan, clip.at, force = false)
     }
 
-    private fun pushClip(instance: MaterialInstance, clip: SectionClip.Clip) {
-        try {
+    private fun pushClip(instance: MaterialInstance, clip: SectionClip.Clip): Boolean {
+        return try {
             instance.setParameter("clipPlane", clip.nx, clip.ny, clip.nz, clip.d)
             instance.setParameter(
                 "boxMin",
@@ -1946,8 +1991,10 @@ class FilamentPlatformView(
                 if (clip.box) 1f else 0f,
             )
             instance.setParameter("boxMax", clip.maxX, clip.maxY, clip.maxZ, 0f)
+            true
         } catch (error: Exception) {
             Log.w(TAG, "section uniform: ${error.message}")
+            false
         }
     }
 
@@ -2043,12 +2090,14 @@ class FilamentPlatformView(
         bufferQueue.clear()
         previewAssets.clear()
         val rm = engine.renderableManager
-        for ((entity, original) in originals) {
+        for ((entity, saved) in originals) {
             val inst = rm.getInstance(entity)
             if (inst == 0) continue
-            try {
-                rm.setMaterialInstanceAt(inst, 0, original)
-            } catch (_: Exception) {
+            for (primitive in saved.indices) {
+                try {
+                    rm.setMaterialInstanceAt(inst, primitive, saved[primitive])
+                } catch (_: Exception) {
+                }
             }
         }
         sectionActive = false
@@ -2056,7 +2105,7 @@ class FilamentPlatformView(
         sentClip = null
         for ((entity, tint) in tinted) {
             val inst = rm.getInstance(entity)
-            val original = originals[entity]
+            val original = originals[entity]?.firstOrNull()
             if (inst != 0 && original != null) {
                 try {
                     rm.setMaterialInstanceAt(inst, 0, original)

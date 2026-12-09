@@ -14,6 +14,29 @@ import kotlin.math.sqrt
  * point is clearly on the cut side and still near the scene.
  */
 object SectionClip {
+    /**
+     * The clip the UI asked for. A scene reload drops GPU meshes and must not
+     * drop this: Flutter does not send [SectionView] again when only the tile
+     * or the platform view is rebuilt.
+     */
+    class Request(
+        val enabled: Boolean,
+        val near: Double,
+        val axis: String,
+        val flip: Boolean,
+        val offset: Float,
+        val box: Boolean,
+        val inset: Float,
+    ) {
+        fun afterSceneReload(): Request = this
+    }
+
+    /** Every primitive of a renderable, so a second primitive is not left unclipped. */
+    fun clipPrimitives(count: Int): IntRange {
+        if (count <= 0) return IntRange.EMPTY
+        return 0 until count
+    }
+
     class Clip(
         val nx: Float,
         val ny: Float,

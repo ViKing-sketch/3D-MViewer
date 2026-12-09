@@ -22,6 +22,12 @@ material {
     ]
 }
 
+// Same reason as section.mat: the depth/picking variant must discard.
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+    }
+}
+
 fragment {
     bool sectionOut(vec3 p, vec4 plane) {
         if (dot(p, plane.xyz) > plane.w) {
