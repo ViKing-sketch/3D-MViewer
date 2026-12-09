@@ -13,7 +13,9 @@ struct ConvertOptions {
   std::vector<std::string> class_filter;
   double linear_deflection_m = 0.01;
   double angular_deflection_rad = 0.5;
-  int lod = 1;
+  // 1 writes lod0 only. 2 (the default) also writes a coarser lod1. Higher
+  // levels are not generated.
+  int lod = 2;
   std::string source_name;
   // auto: IfcOpenShell when this build has it, otherwise analytic extrusion.
   // analytic: never call IfcOpenShell. ifcopenshell: require the OCCT kernel.

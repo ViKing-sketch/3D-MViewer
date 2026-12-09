@@ -287,9 +287,9 @@ ConvertStatus convert_text(const std::string& ifc_text, const ConvertOptions& op
       emit_json(status, options, &scene);
       return status;
     }
-    if (options.lod > 1) {
+    if (options.lod > 2) {
       add_warning(scene, "lod_dropped",
-                  "only lod0 is written; lod1/lod2 need meshoptimizer and are left for task Z10");
+                  "lod2 and above are not written; the package has lod0 and lod1");
     }
     const std::string source_name = options.source_name.empty() ? "input.ifc" : options.source_name;
     const auto write_started = std::chrono::steady_clock::now();

@@ -6,6 +6,7 @@
 #include "fbv/sqlite_util.hpp"
 #include "fbv_core.h"
 #include "ifc_parse.hpp"
+#include "lod_mesh.hpp"
 #include "mesh_stream.hpp"
 #include "scene.hpp"
 #include "write_pkg.hpp"
@@ -84,6 +85,24 @@ int run_cli(const std::string& command) {
 }  // namespace
 
 int main() {
+  {
+    fbv::TriMesh dense;
+    for (int y = 0; y < 8; ++y) {
+      for (int x = 0; x < 8; ++x) {
+        const double x0 = x * 0.05;
+        const double y0 = y * 0.05;
+        const double x1 = x0 + 0.05;
+        const double y1 = y0 + 0.05;
+        fbv::add_triangle(dense, {x0, y0, 0}, {x1, y0, 0}, {x1, y1, 0});
+        fbv::add_triangle(dense, {x0, y0, 0}, {x1, y1, 0}, {x0, y1, 0});
+      }
+    }
+    const auto coarse = fbv::coarse_lod(dense, 0.2);
+    CHECK(coarse.indices.size() >= 3);
+    CHECK(coarse.indices.size() < dense.indices.size());
+    const auto same = fbv::coarse_lod(dense, 1e-6);
+    CHECK(same.indices.size() == dense.indices.size());
+  }
   CHECK(fbv::assign_discipline("IfcWall", {}) == "architecture");
   CHECK(fbv::assign_discipline("IfcDuctSegment", {}) == "ventilation");
   CHECK(fbv::assign_discipline("IfcBuildingElementProxy", {}) == "");
@@ -122,6 +141,9 @@ int main() {
   const auto status = fbv::convert_file((testdata / "sample_wall.ifc").string(), options);
   if (status.code != 0) std::cerr << status.error << "\n";
   CHECK(status.code == 0);
+  CHECK(std::filesystem::is_regular_file(directory / "mesh" / "lod1.glb"));
+  CHECK(fbv::read_text((directory / "manifest.json").string()).find("\"lod1\"") !=
+        std::string::npos);
   CHECK(status.elements == 4);
   CHECK(status.with_mesh == 3);
   CHECK(status.failed == 0);
