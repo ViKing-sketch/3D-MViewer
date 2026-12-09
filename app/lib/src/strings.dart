@@ -72,6 +72,17 @@ class S {
   String get exactMissing => russian
       ? 'Точной формы нет, измерять нечем'
       : 'No exact shape, nothing to measure';
+  String get exactVolume => russian ? 'Объём' : 'Volume';
+  String get exactArea => russian ? 'Площадь' : 'Area';
+  String get exactEdges => russian ? 'Рёбра' : 'Edges';
+  String get exactFaces => russian ? 'Грани' : 'Faces';
+  String get exactRadius => russian ? 'Радиус' : 'Radius';
+  String get exactDistance =>
+      russian ? 'До предыдущего элемента' : 'To the previous element';
+  String get exactMeasureBox =>
+      russian ? 'Измерить коробку' : 'Measure the box';
+  String get exactMeasureRunning =>
+      russian ? 'Измерение коробки…' : 'Measuring the box…';
 
   String geometryMethod(String method, String reason) => method == 'exact'
       ? (russian ? 'Геометрия: точная' : 'Geometry: exact')

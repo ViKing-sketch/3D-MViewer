@@ -4,6 +4,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GProp_GProps.hxx>
@@ -163,6 +164,12 @@ std::string measure() {
   } catch (...) {
     return "measure=fail reason=read\n";
   }
+}
+
+std::string measure_box() {
+  g_shape = BRepPrimAPI_MakeBox(1.0, 2.0, 3.0).Shape();
+  g_held = true;
+  return measure();
 }
 
 std::string distance_to(const char* path, int max_bytes, int max_ms) {

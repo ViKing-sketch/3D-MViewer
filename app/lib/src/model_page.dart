@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'appearance.dart';
 import 'csv_export.dart';
+import 'exact_report.dart';
 import 'exact_slot.dart';
 import 'filament_channel.dart';
 import 'geometry_method.dart';
@@ -75,6 +76,8 @@ class _ModelPageState extends State<ModelPage>
   GeometryDecision? _geometry;
   final ExactCache _exactCache = ExactCache();
   String? _exactNote;
+  String? _exactReport;
+  String? _distanceFrom;
   int _walkToken = 0;
   WalkPose? _walkPose;
   late final TabController _tabs;
@@ -692,7 +695,10 @@ class _ModelPageState extends State<ModelPage>
       _exactCache.clear();
       await OcctProbeChannel.dropExact();
       if (!mounted) return;
-      setState(() => _exactNote = null);
+      setState(() {
+        _exactNote = null;
+        _exactReport = null;
+      });
       return;
     }
     final row = exactRowFor(id, session.exactGeometry());
@@ -701,7 +707,10 @@ class _ModelPageState extends State<ModelPage>
       _exactCache.clear();
       await OcctProbeChannel.dropExact();
       if (!mounted || _selectedId != id) return;
-      setState(() => _exactNote = strings.exactMissing);
+      setState(() {
+        _exactNote = strings.exactMissing;
+        _exactReport = null;
+      });
       return;
     }
     final text = await OcctProbeChannel.loadExact(
@@ -711,12 +720,30 @@ class _ModelPageState extends State<ModelPage>
     );
     if (!mounted || _selectedId != id) return;
     final ok = text.contains('read=ok') && text.contains('held=1');
-    if (ok) {
-      _exactCache.hold(id);
-    } else {
+    if (!ok) {
       _exactCache.clear();
+      setState(() {
+        _exactNote = strings.exactMissing;
+        _exactReport = null;
+      });
+      return;
     }
-    setState(() => _exactNote = ok ? strings.exactHeld : strings.exactMissing);
+    _exactCache.hold(id);
+    var report = await OcctProbeChannel.measureExact();
+    final anchor = _distanceFrom;
+    if (anchor != null && anchor != path) {
+      report += await OcctProbeChannel.distanceExact(
+        anchor,
+        kExactByteLimit,
+        kExactTimeLimitMs,
+      );
+    }
+    if (!mounted || _selectedId != id) return;
+    setState(() {
+      _exactNote = strings.exactHeld;
+      _exactReport = report;
+      _distanceFrom = path;
+    });
   }
 
   Future<void> _readExact(PackageSession session, File file) async {
@@ -741,12 +768,47 @@ class _ModelPageState extends State<ModelPage>
               borderRadius: BorderRadius.circular(8),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Text(note),
+                child: Text(_exactBody(strings, note)),
               ),
             ),
           ),
       ],
     );
+  }
+
+  String _exactBody(S strings, String note) {
+    final raw = _exactReport;
+    if (raw == null) return note;
+    final report = ExactReport.parse(raw);
+    if (report.failed && report.volumeM3 == null) return note;
+    final lines = <String>[note];
+    final volume = report.volumeM3;
+    if (volume != null) {
+      lines.add('${strings.exactVolume} ${volume.toStringAsFixed(3)} м³');
+    }
+    final area = report.areaM2;
+    if (area != null) {
+      lines.add('${strings.exactArea} ${formatSquareMillimetres(area)}');
+    }
+    if (report.edgesM.isNotEmpty) {
+      lines.add(
+        '${strings.exactEdges} ${report.edgesM.map(formatMillimetres).join(', ')}',
+      );
+    }
+    if (report.facesM2.isNotEmpty) {
+      lines.add(
+        '${strings.exactFaces} ${report.facesM2.map((m2) => '${m2.toStringAsFixed(3)} м²').join(', ')}',
+      );
+    }
+    final radius = report.radiusM;
+    if (radius != null) {
+      lines.add('${strings.exactRadius} ${formatMillimetres(radius)}');
+    }
+    final distance = report.distanceM;
+    if (distance != null) {
+      lines.add('${strings.exactDistance} ${formatMillimetres(distance)}');
+    }
+    return lines.join('\n');
   }
 
   Widget _geometryBanner(S strings) {

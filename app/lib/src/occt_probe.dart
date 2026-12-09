@@ -52,6 +52,15 @@ class OcctProbeChannel {
     }
   }
 
+  static Future<String> measureBox() async {
+    try {
+      final text = await _channel.invokeMethod<String>('measureBox');
+      return text ?? 'measure=fail reason=jni\n';
+    } on MissingPluginException {
+      return 'measure=fail reason=jni\n';
+    }
+  }
+
   static Future<String> measureExact() async {
     try {
       final text = await _channel.invokeMethod<String>('measureExact');
