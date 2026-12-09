@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 
 import 'appearance.dart';
 import 'csv_export.dart';
+import 'exact_slot.dart';
 import 'filament_channel.dart';
 import 'geometry_method.dart';
+import 'occt_probe.dart';
 import 'package_import.dart';
 import 'filament_viewport.dart';
 import 'model.dart';
@@ -71,6 +73,8 @@ class _ModelPageState extends State<ModelPage>
   int _fitToken = 0;
   bool _walking = false;
   GeometryDecision? _geometry;
+  final ExactCache _exactCache = ExactCache();
+  String? _exactNote;
   int _walkToken = 0;
   WalkPose? _walkPose;
   late final TabController _tabs;
@@ -260,6 +264,7 @@ class _ModelPageState extends State<ModelPage>
       }
       _renderRevision++;
     });
+    unawaited(_holdExact(id));
   }
 
   void _onStandIns(Set<int> ids) {
@@ -276,6 +281,7 @@ class _ModelPageState extends State<ModelPage>
       _frameToken++;
     });
     if (_tabs.index != 0) _tabs.animateTo(0);
+    unawaited(_holdExact(id));
   }
 
   bool _sameIds(Set<int> a, Set<int> b) {
@@ -679,10 +685,68 @@ class _ModelPageState extends State<ModelPage>
     unawaited(_readExact(session, file));
   }
 
+  Future<void> _holdExact(int? id) async {
+    final session = _session;
+    final strings = widget.strings;
+    if (id == null || session == null) {
+      _exactCache.clear();
+      await OcctProbeChannel.dropExact();
+      if (!mounted) return;
+      setState(() => _exactNote = null);
+      return;
+    }
+    final row = exactRowFor(id, session.exactGeometry());
+    final path = row == null ? null : exactFilePath(session.rootPath, row);
+    if (path == null) {
+      _exactCache.clear();
+      await OcctProbeChannel.dropExact();
+      if (!mounted || _selectedId != id) return;
+      setState(() => _exactNote = strings.exactMissing);
+      return;
+    }
+    final text = await OcctProbeChannel.loadExact(
+      path,
+      kExactByteLimit,
+      kExactTimeLimitMs,
+    );
+    if (!mounted || _selectedId != id) return;
+    final ok = text.contains('read=ok') && text.contains('held=1');
+    if (ok) {
+      _exactCache.hold(id);
+    } else {
+      _exactCache.clear();
+    }
+    setState(() => _exactNote = ok ? strings.exactHeld : strings.exactMissing);
+  }
+
   Future<void> _readExact(PackageSession session, File file) async {
     final decision = await readExactOrMesh(file);
     if (!mounted || _session != session) return;
     setState(() => _geometry = decision);
+  }
+
+  Widget _exactOverlay(S strings) {
+    final note = _exactNote;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _geometryBanner(strings),
+        if (note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Material(
+              color: Theme.of(
+                context,
+              ).colorScheme.surface.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Text(note),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _geometryBanner(S strings) {
@@ -1058,7 +1122,7 @@ class _ModelPageState extends State<ModelPage>
           left: 8,
           right: 8,
           top: _walking ? 96 : 46,
-          child: _geometryBanner(strings),
+          child: _exactOverlay(strings),
         ),
         DraggableScrollableSheet(
           controller: _sheet,
@@ -1134,7 +1198,7 @@ class _ModelPageState extends State<ModelPage>
           left: 8,
           right: 8,
           top: _walking ? 96 : 46,
-          child: _geometryBanner(strings),
+          child: _exactOverlay(strings),
         ),
         if (_walking)
           Positioned.fill(

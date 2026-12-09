@@ -26,6 +26,6 @@ add_executable(occt_probe probe.cpp probe_run.cpp)
 fbv_link_occt(occt_probe)
 
 if(ANDROID)
-  add_library(occt_probe_jni SHARED probe_jni.cpp probe_run.cpp)
+  add_library(occt_probe_jni SHARED probe_jni.cpp probe_run.cpp exact_session.cpp)
   fbv_link_occt(occt_probe_jni)
 endif()

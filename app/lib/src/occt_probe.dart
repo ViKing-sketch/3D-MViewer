@@ -24,4 +24,57 @@ class OcctProbeChannel {
     });
     return text ?? 'read=fail reason=jni\n';
   }
+
+  /// Replaces the one held exact shape. A failure does not throw.
+  static Future<String> loadExact(
+    String path,
+    int maxBytes,
+    int maxMillis,
+  ) async {
+    try {
+      final text = await _channel.invokeMethod<String>('loadExact', {
+        'path': path,
+        'maxBytes': maxBytes,
+        'maxMillis': maxMillis,
+      });
+      return text ?? 'read=fail reason=jni\n';
+    } on MissingPluginException {
+      return 'read=fail reason=jni\n';
+    }
+  }
+
+  static Future<String> dropExact() async {
+    try {
+      final text = await _channel.invokeMethod<String>('dropExact');
+      return text ?? 'held=0\n';
+    } on MissingPluginException {
+      return 'held=0\n';
+    }
+  }
+
+  static Future<String> measureExact() async {
+    try {
+      final text = await _channel.invokeMethod<String>('measureExact');
+      return text ?? 'measure=fail reason=jni\n';
+    } on MissingPluginException {
+      return 'measure=fail reason=jni\n';
+    }
+  }
+
+  static Future<String> distanceExact(
+    String path,
+    int maxBytes,
+    int maxMillis,
+  ) async {
+    try {
+      final text = await _channel.invokeMethod<String>('distanceExact', {
+        'path': path,
+        'maxBytes': maxBytes,
+        'maxMillis': maxMillis,
+      });
+      return text ?? 'distance=fail reason=jni\n';
+    } on MissingPluginException {
+      return 'distance=fail reason=jni\n';
+    }
+  }
 }

@@ -41,6 +41,32 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.success(text) }
                         }
                     }
+                    "loadExact" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val maxBytes = call.argument<Int>("maxBytes") ?: (32 * 1024 * 1024)
+                        val maxMillis = call.argument<Int>("maxMillis") ?: 2000
+                        thread {
+                            val text = OcctProbe().loadExact(path, maxBytes, maxMillis)
+                            runOnUiThread { result.success(text) }
+                        }
+                    }
+                    "dropExact" -> thread {
+                        val text = OcctProbe().dropExact()
+                        runOnUiThread { result.success(text) }
+                    }
+                    "measureExact" -> thread {
+                        val text = OcctProbe().measureExact()
+                        runOnUiThread { result.success(text) }
+                    }
+                    "distanceExact" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val maxBytes = call.argument<Int>("maxBytes") ?: (32 * 1024 * 1024)
+                        val maxMillis = call.argument<Int>("maxMillis") ?: 2000
+                        thread {
+                            val text = OcctProbe().distanceExact(path, maxBytes, maxMillis)
+                            runOnUiThread { result.success(text) }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

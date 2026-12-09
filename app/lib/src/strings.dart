@@ -66,6 +66,13 @@ class S {
   String get dataSourceSqlite => 'sqlite';
   String get back => russian ? 'Назад' : 'Back';
   String get importPackage => russian ? 'Импорт пакета' : 'Import package';
+  String get exactHeld => russian
+      ? 'Точная форма этого элемента загружена'
+      : 'Exact shape of this element is loaded';
+  String get exactMissing => russian
+      ? 'Точной формы нет, измерять нечем'
+      : 'No exact shape, nothing to measure';
+
   String geometryMethod(String method, String reason) => method == 'exact'
       ? (russian ? 'Геометрия: точная' : 'Geometry: exact')
       : (russian ? 'Геометрия: меш ($reason)' : 'Geometry: mesh ($reason)');

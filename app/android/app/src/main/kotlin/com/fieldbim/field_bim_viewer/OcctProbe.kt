@@ -13,6 +13,14 @@ class OcctProbe {
 
     private external fun nativeReadBrep(path: String, maxBytes: Int, maxMillis: Int): String
 
+    private external fun nativeLoadExact(path: String, maxBytes: Int, maxMillis: Int): String
+
+    private external fun nativeDropExact(): String
+
+    private external fun nativeMeasureExact(): String
+
+    private external fun nativeDistanceExact(path: String, maxBytes: Int, maxMillis: Int): String
+
     fun run(context: Context): String {
         val info = context.applicationInfo
         val nativeDir = info.nativeLibraryDir
@@ -57,6 +65,42 @@ class OcctProbe {
             nativeReadBrep(path, maxBytes, maxMillis)
         } catch (error: Throwable) {
             "read=fail reason=jni ${error.javaClass.name}: ${error.message}\n"
+        }
+    }
+
+    fun loadExact(path: String, maxBytes: Int, maxMillis: Int): String {
+        return try {
+            System.loadLibrary("occt_probe_jni")
+            nativeLoadExact(path, maxBytes, maxMillis)
+        } catch (error: Throwable) {
+            "read=fail reason=jni ${error.javaClass.name}: ${error.message}\n"
+        }
+    }
+
+    fun dropExact(): String {
+        return try {
+            System.loadLibrary("occt_probe_jni")
+            nativeDropExact()
+        } catch (error: Throwable) {
+            "held=0 reason=jni\n"
+        }
+    }
+
+    fun measureExact(): String {
+        return try {
+            System.loadLibrary("occt_probe_jni")
+            nativeMeasureExact()
+        } catch (error: Throwable) {
+            "measure=fail reason=jni\n"
+        }
+    }
+
+    fun distanceExact(path: String, maxBytes: Int, maxMillis: Int): String {
+        return try {
+            System.loadLibrary("occt_probe_jni")
+            nativeDistanceExact(path, maxBytes, maxMillis)
+        } catch (error: Throwable) {
+            "distance=fail reason=jni\n"
         }
     }
 }
