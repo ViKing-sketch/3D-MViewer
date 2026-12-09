@@ -20,8 +20,13 @@ class FilamentCommands {
     return null;
   }
 
-  Future<void> load(String root) {
-    return channel.invokeMethod<void>('load', {'root': root});
+  /// [elements] null loads the whole model. A list, including an empty one,
+  /// streams only those element files. That is one storey × discipline tile.
+  Future<void> load(String root, {List<int>? elements}) {
+    return channel.invokeMethod<void>('load', {
+      'root': root,
+      'elements': ?elements,
+    });
   }
 
   /// Drops the GPU scene, mapped files and the in-flight upload. The engine
@@ -93,6 +98,21 @@ class FilamentCommands {
   /// The plane itself is solved on the native side in world metres.
   Future<void> setSection(SectionView section) {
     return channel.invokeMethod<void>('setSection', section.toJson());
+  }
+
+  /// Loads [root], then sends [section] again.
+  ///
+  /// `load` rebuilds the scene. A same-path reload and a floor×discipline tile
+  /// switch both call it. The native side must keep the requested plane, and
+  /// Flutter sends that same plane again after the load so the open panel
+  /// keeps cutting the new tile.
+  Future<void> loadWithSection(
+    String root,
+    SectionView section, {
+    List<int>? elements,
+  }) async {
+    await load(root, elements: elements);
+    await setSection(section);
   }
 
   /// Live orbit or walk eye, in Filament Y-up metres. Null when this target

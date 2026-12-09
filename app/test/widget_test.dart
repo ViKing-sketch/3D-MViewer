@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:field_bim_viewer/main.dart';
+import 'package:field_bim_viewer/src/filament_viewport.dart';
 import 'package:field_bim_viewer/src/model.dart';
 import 'package:field_bim_viewer/src/package_plan.dart';
 import 'package:field_bim_viewer/src/model_page.dart';
@@ -155,6 +156,9 @@ void main() {
     expect(copied.exitCode, 0, reason: copied.stderr.toString());
 
     await tester.pumpWidget(FieldBimApp(initialLibrary: library.path));
+    await tester.pump();
+    await tester.tap(find.text('Открыть файл на устройстве'));
+    await tester.pump();
     await pumpFor(tester, find.text('Sample Project'));
     expect(find.text('Sample Project'), findsOneWidget);
     expect(find.textContaining('2026-10-31'), findsOneWidget);
@@ -324,8 +328,20 @@ void main() {
     await tester.pump();
     final toggle = find.byKey(const ValueKey('section-toggle'));
     await tester.ensureVisible(toggle);
+    int sectionHosts() {
+      final element = tester.element(find.byType(FilamentViewport));
+      var stacks = 0;
+      element.visitAncestorElements((ancestor) {
+        if (ancestor.widget is Stack) stacks++;
+        return true;
+      });
+      return stacks;
+    }
+
+    final hosts = sectionHosts();
     await tester.tap(toggle);
     await tester.pump();
+    expect(sectionHosts(), hosts);
     expect(find.byTooltip(const S(true).section), findsOneWidget);
     expect(find.textContaining('не зависит от зума'), findsNothing);
     expect(find.byKey(const ValueKey('section-offset')), findsOneWidget);

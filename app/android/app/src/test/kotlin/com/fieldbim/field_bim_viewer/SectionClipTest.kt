@@ -10,6 +10,35 @@ class SectionClipTest {
     private val bounds = floatArrayOf(0f, 0f, 0f, 10f, 4f, 2f)
 
     @Test
+    fun sceneReloadKeepsTheRequestedClip() {
+        val request = SectionClip.Request(
+            enabled = true,
+            near = 0.4,
+            axis = "y",
+            flip = true,
+            offset = -0.25f,
+            box = true,
+            inset = 0.3f,
+        )
+        val kept = request.afterSceneReload()
+        assertTrue(kept.enabled)
+        assertEquals(0.4, kept.near, 1e-9)
+        assertEquals("y", kept.axis)
+        assertTrue(kept.flip)
+        assertEquals(-0.25f, kept.offset, 1e-6f)
+        assertTrue(kept.box)
+        assertEquals(0.3f, kept.inset, 1e-6f)
+    }
+
+    @Test
+    fun clipCoversEveryPrimitive() {
+        assertEquals(emptyList<Int>(), SectionClip.clipPrimitives(0).toList())
+        assertEquals(emptyList<Int>(), SectionClip.clipPrimitives(-1).toList())
+        assertEquals(listOf(0), SectionClip.clipPrimitives(1).toList())
+        assertEquals(listOf(0, 1, 2), SectionClip.clipPrimitives(3).toList())
+    }
+
+    @Test
     fun planeThroughTheCentreKeepsTheNegativeSide() {
         val clip = solve(axis = "x", flip = false, offset = 0f)
         assertEquals(1f, clip.nx, 1e-4f)

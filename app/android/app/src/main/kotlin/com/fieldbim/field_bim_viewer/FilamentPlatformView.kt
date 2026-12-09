@@ -19,6 +19,7 @@ import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
+import com.google.android.filament.RenderableManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
@@ -144,7 +145,7 @@ class FilamentPlatformView(
     private val mappedBuffers = ArrayList<MappedByteBuffer>()
     private val elementByEntity = HashMap<Int, Long>()
     private val records = HashMap<Long, ElementGeom>()
-    private val originals = HashMap<Int, MaterialInstance>()
+    private val originals = HashMap<Int, ArrayList<MaterialInstance>>()
     private val inScene = HashSet<Int>()
     private val readyRenderables = IntArray(128)
     private val gpuQueue = ArrayList<File>()
@@ -194,6 +195,9 @@ class FilamentPlatformView(
     private var downY = 0f
     private var pointerMoved = false
     @Volatile private var loadingRoot: String? = null
+
+    /** Empty when the whole model is loaded. A tile id list otherwise. */
+    @Volatile private var loadingTile: String = ""
     @Volatile private var status: Map<String, Any?> = mapOf("code" to "idle")
     private var reportedReady = false
     private var sceneArmed = false
@@ -253,7 +257,7 @@ class FilamentPlatformView(
         channel.setMethodCallHandler(this)
         choreographer.postFrameCallback(frameCallback)
         val root = (args as? Map<*, *>)?.get("root") as? String
-        if (!root.isNullOrEmpty()) load(root)
+        if (!root.isNullOrEmpty()) load(root, null)
     }
 
     override fun getView() = surfaceView
@@ -345,7 +349,13 @@ class FilamentPlatformView(
             "sync" -> result.success(status)
             "load" -> {
                 val root = call.argument<String>("root")
-                if (!root.isNullOrEmpty()) load(root)
+                val listed = call.argument<List<*>>("elements")
+                val allow = if (listed == null) {
+                    null
+                } else {
+                    listed.mapNotNull { (it as? Number)?.toLong() }.toSet()
+                }
+                if (!root.isNullOrEmpty()) load(root, allow)
                 result.success(null)
             }
             "release" -> releaseScene(result)
@@ -502,6 +512,7 @@ class FilamentPlatformView(
     private fun releaseScene(result: MethodChannel.Result) {
         generation.incrementAndGet()
         loadingRoot = null
+        loadingTile = ""
         Log.i(TAG, "cancel requested")
         renderHandler.post {
             try {
@@ -520,12 +531,17 @@ class FilamentPlatformView(
         }
     }
 
-    private fun load(root: String) {
+    private fun load(root: String, allow: Set<Long>?) {
         if (destroyed) return
-        if (loadingRoot == root) {
+        val tileKey = allow?.sorted()?.joinToString(",") ?: ""
+        if (loadingRoot == root && loadingTile == tileKey) {
             val ticket = generation.get()
             renderHandler.post {
-                if (destroyed || loadingRoot != root || ticket != generation.get()) return@post
+                if (destroyed || loadingRoot != root || loadingTile != tileKey ||
+                    ticket != generation.get()
+                ) {
+                    return@post
+                }
                 val reload = reportedReady
                 resetViewerState()
                 if (reload) {
@@ -536,6 +552,7 @@ class FilamentPlatformView(
             return
         }
         loadingRoot = root
+        loadingTile = tileKey
         val ticket = generation.incrementAndGet()
         setStatus(mapOf("code" to "loading", "loaded" to 0, "total" to 0))
         renderHandler.post {
@@ -547,7 +564,7 @@ class FilamentPlatformView(
         }
         Thread {
             try {
-                val plan = plan(File(root), ticket)
+                val plan = plan(File(root), ticket, allow)
                 renderHandler.post {
                     if (!destroyed && ticket == generation.get() && loadingRoot == root) begin(plan)
                 }
@@ -572,7 +589,7 @@ class FilamentPlatformView(
         return if (info.totalMem <= threeGiB) 96L * 1024 * 1024 else 256L * 1024 * 1024
     }
 
-    private fun plan(root: File, ticket: Int): LoadPlan {
+    private fun plan(root: File, ticket: Int, allow: Set<Long>?): LoadPlan {
         fun live() {
             if (destroyed || ticket != generation.get()) throw CancelledLoad()
         }
@@ -580,11 +597,13 @@ class FilamentPlatformView(
         val budget = deviceBudget()
         val lod0 = File(root, "mesh/lod0.glb")
         val lod0Bytes = if (lod0.isFile) lod0.length() else 0L
-        val useLod0 = lod0.isFile && lod0Bytes <= budget
+        // A tile is one storey × discipline. Its element files are the scene.
+        // lod0 is the whole model, so it stays out of a tiled load.
+        val useLod0 = allow == null && lod0.isFile && lod0Bytes <= budget
         val geomsZ = HashMap<Long, ElementGeom>()
         val geomsU = HashMap<Long, ElementGeom>()
         val lod0Ids = HashSet<Long>()
-        if (lod0.isFile) {
+        if (allow == null && lod0.isFile) {
             for (geom in readGeoms(lod0)) {
                 geomsZ[geom.id] = geom
                 geomsU[geom.id] = geom.upright()
@@ -592,9 +611,10 @@ class FilamentPlatformView(
             }
         }
         val elementDir = File(root, "mesh/elements")
-        val elementGlbs = elementDir.listFiles { file ->
+        val listed = elementDir.listFiles { file ->
             file.isFile && file.name.endsWith(".glb")
         }?.toList() ?: emptyList()
+        val elementGlbs = TileFiles.matching(listed, allow)
         val elems = ArrayList<ElementFile>()
         for (file in elementGlbs) {
             live()
@@ -651,12 +671,13 @@ class FilamentPlatformView(
         live()
         val standIn = proxyIds.toSet()
         val inward = LinkedHashSet<Long>()
-        if (lod0.isFile) noteWinding(lod0, inward)
+        if (allow == null && lod0.isFile) noteWinding(lod0, inward)
         for (file in elementGlbs) noteWinding(file, inward)
         val span = SceneBounds.span(SceneBounds.union(geomsZ.values, standIn))
         // Records keep the full element bounds so a selected stand-in is framed
         // to the mesh, not to the clamped orange box.
-        val heavy = geomsZ.size > 80 || (lod0.isFile && lod0Bytes >= 8L * 1024 * 1024)
+        val heavy = geomsZ.size > 80 ||
+            (allow == null && lod0.isFile && lod0Bytes >= 8L * 1024 * 1024)
         val previewGeoms = ArrayList<ElementGeom>()
         if (heavy) {
             for (geom in geomsZ.values) {
@@ -671,8 +692,10 @@ class FilamentPlatformView(
         live()
         val preview = ProxyBoxes.build(previewGeoms)
         val proxy = ProxyBoxes.build(standGeoms)
-        val partial = (lod0.isFile && !useLod0) || standIn.isNotEmpty()
-        if (gpu.isEmpty() && proxy == null && preview == null) error("mesh/lod0.glb was not found")
+        val partial = (allow == null && lod0.isFile && !useLod0) || standIn.isNotEmpty()
+        if (gpu.isEmpty() && proxy == null && preview == null && allow == null) {
+            error("mesh/lod0.glb was not found")
+        }
         live()
         Log.i(
             TAG,
@@ -707,17 +730,25 @@ class FilamentPlatformView(
     }
 
     private fun resetViewerState() {
-        val wasSection = sectionEnabled || sectionActive
-        sectionEnabled = false
-        sectionNearAmount = 0.0
-        sectionAxis = "x"
-        sectionFlip = false
-        sectionOffset = 0f
-        sectionBox = false
-        sectionInset = 0f
-        sectionActive = false
-        liveClip = null
-        sentClip = null
+        // load() always comes through here, including a same-path reload and a
+        // floor×discipline tile switch. The clip stays; clearModels() drops the
+        // GPU binding when the meshes themselves are destroyed.
+        val section = SectionClip.Request(
+            enabled = sectionEnabled,
+            near = sectionNearAmount,
+            axis = sectionAxis,
+            flip = sectionFlip,
+            offset = sectionOffset,
+            box = sectionBox,
+            inset = sectionInset,
+        ).afterSceneReload()
+        sectionEnabled = section.enabled
+        sectionNearAmount = section.near
+        sectionAxis = section.axis
+        sectionFlip = section.flip
+        sectionOffset = section.offset
+        sectionBox = section.box
+        sectionInset = section.inset
         publishedAt = Float.NaN
         publishedHalf = Float.NaN
         preset = "iso"
@@ -732,7 +763,6 @@ class FilamentPlatformView(
         manipulator = null
         gesture = null
         dollyPending = 0f
-        if (wasSection) Log.i(TAG, "section enabled=false")
     }
 
     private fun readGeoms(file: File): List<ElementGeom> {
@@ -784,6 +814,7 @@ class FilamentPlatformView(
         plan.proxy?.let { retainedBuffers.add(it.buffer) }
         reportProgress()
         pumpQueue()
+        if (sectionEnabled) syncSection(log = false)
     }
 
     private fun pumpQueue() {
@@ -1289,7 +1320,8 @@ class FilamentPlatformView(
                 scene.remove(entity)
             }
             if (instance == 0 || !show) continue
-            val original = originals.getOrPut(entity) { rm.getMaterialInstanceAt(instance, 0) }
+            val saved = rememberOriginals(rm, instance, entity)
+            val original = saved.firstOrNull() ?: continue
             if (sectionActive && sectionBody != null) {
                 val proxy = entity in proxyEntities
                 val inward = !proxy && id in inwardIds
@@ -1300,7 +1332,7 @@ class FilamentPlatformView(
                     inward -> sectionBodyInward
                     else -> sectionBody
                 } ?: sectionBody!!
-                rm.setMaterialInstanceAt(instance, 0, painted)
+                bindClip(rm, instance, painted)
                 continue
             }
             val ghost = xray && id != selected && xrayInstance != null
@@ -1325,6 +1357,39 @@ class FilamentPlatformView(
                     }
                 }
             }
+            restoreUnclipped(rm, instance, saved)
+        }
+    }
+
+    private fun rememberOriginals(
+        rm: RenderableManager,
+        instance: Int,
+        entity: Int,
+    ): List<MaterialInstance> {
+        originals[entity]?.let { return it }
+        val saved = ArrayList<MaterialInstance>()
+        for (primitive in SectionClip.clipPrimitives(rm.getPrimitiveCount(instance))) {
+            saved.add(rm.getMaterialInstanceAt(instance, primitive))
+        }
+        originals[entity] = saved
+        return saved
+    }
+
+    /** Clip every primitive. Primitive 0 alone leaves the rest of a mesh uncut. */
+    private fun bindClip(rm: RenderableManager, instance: Int, painted: MaterialInstance) {
+        for (primitive in SectionClip.clipPrimitives(rm.getPrimitiveCount(instance))) {
+            rm.setMaterialInstanceAt(instance, primitive, painted)
+        }
+    }
+
+    /** Put primitives after the first back after a clip. Primitive 0 is handled by the caller. */
+    private fun restoreUnclipped(
+        rm: RenderableManager,
+        instance: Int,
+        saved: List<MaterialInstance>,
+    ) {
+        for (primitive in 1 until saved.size) {
+            rm.setMaterialInstanceAt(instance, primitive, saved[primitive])
         }
     }
 
@@ -1929,14 +1994,17 @@ class FilamentPlatformView(
         liveClip = clip
         val previous = sentClip
         if (previous == null || !previous.matches(clip)) {
-            sentClip = clip
-            eachSection { pushClip(it, clip) }
+            var pushed = true
+            eachSection { instance ->
+                if (!pushClip(instance, clip)) pushed = false
+            }
+            if (pushed) sentClip = clip
         }
         publishSection(clip.reach, clip.boxSpan, clip.at, force = false)
     }
 
-    private fun pushClip(instance: MaterialInstance, clip: SectionClip.Clip) {
-        try {
+    private fun pushClip(instance: MaterialInstance, clip: SectionClip.Clip): Boolean {
+        return try {
             instance.setParameter("clipPlane", clip.nx, clip.ny, clip.nz, clip.d)
             instance.setParameter(
                 "boxMin",
@@ -1946,8 +2014,10 @@ class FilamentPlatformView(
                 if (clip.box) 1f else 0f,
             )
             instance.setParameter("boxMax", clip.maxX, clip.maxY, clip.maxZ, 0f)
+            true
         } catch (error: Exception) {
             Log.w(TAG, "section uniform: ${error.message}")
+            false
         }
     }
 
@@ -2043,12 +2113,14 @@ class FilamentPlatformView(
         bufferQueue.clear()
         previewAssets.clear()
         val rm = engine.renderableManager
-        for ((entity, original) in originals) {
+        for ((entity, saved) in originals) {
             val inst = rm.getInstance(entity)
             if (inst == 0) continue
-            try {
-                rm.setMaterialInstanceAt(inst, 0, original)
-            } catch (_: Exception) {
+            for (primitive in saved.indices) {
+                try {
+                    rm.setMaterialInstanceAt(inst, primitive, saved[primitive])
+                } catch (_: Exception) {
+                }
             }
         }
         sectionActive = false
@@ -2056,7 +2128,7 @@ class FilamentPlatformView(
         sentClip = null
         for ((entity, tint) in tinted) {
             val inst = rm.getInstance(entity)
-            val original = originals[entity]
+            val original = originals[entity]?.firstOrNull()
             if (inst != 0 && original != null) {
                 try {
                     rm.setMaterialInstanceAt(inst, 0, original)
