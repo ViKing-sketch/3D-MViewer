@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import 'appearance.dart';
 import 'converter_page.dart';
+import 'exact_report.dart';
 import 'model.dart';
 import 'model_page.dart';
 import 'occt_probe.dart';
@@ -118,6 +119,39 @@ class LibraryPageState extends State<LibraryPage> {
         _listenUrl = server.base.toString();
         _error = widget.strings.syncListening(server.base.toString());
       });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.toString());
+    }
+  }
+
+  Future<void> _measureBox() async {
+    setState(() => _error = widget.strings.exactMeasureRunning);
+    try {
+      final text = await OcctProbeChannel.measureBox();
+      if (!mounted) return;
+      final report = ExactReport.parse(text);
+      final lines = <String>[text.trim()];
+      if (report.volumeM3 != null) {
+        lines.add('volume ${report.volumeM3!.toStringAsFixed(3)} m3');
+      }
+      if (report.edgesM.isNotEmpty) {
+        lines.add('edges ${report.edgesM.map(formatMillimetres).join(', ')}');
+      }
+      setState(() => _error = null);
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(widget.strings.exactMeasureBox),
+          content: SelectableText(lines.join('\n')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(widget.strings.back),
+            ),
+          ],
+        ),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error.toString());
@@ -258,9 +292,18 @@ class LibraryPageState extends State<LibraryPage> {
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: FilledButton.tonal(
-                  onPressed: _occtProbe,
-                  child: Text(strings.occtProbe),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: _occtProbe,
+                      child: Text(strings.occtProbe),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: _measureBox,
+                      child: Text(strings.exactMeasureBox),
+                    ),
+                  ],
                 ),
               ),
             ),

@@ -58,6 +58,10 @@ class MainActivity : FlutterActivity() {
                         val text = OcctProbe().measureExact()
                         runOnUiThread { result.success(text) }
                     }
+                    "measureBox" -> thread {
+                        val text = OcctProbe().measureBox()
+                        runOnUiThread { result.success(text) }
+                    }
                     "distanceExact" -> {
                         val path = call.argument<String>("path") ?: ""
                         val maxBytes = call.argument<Int>("maxBytes") ?: (32 * 1024 * 1024)

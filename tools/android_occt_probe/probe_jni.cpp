@@ -115,6 +115,11 @@ Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeMeasureExact(JNIEnv* env, j
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeMeasureBox(JNIEnv* env, jobject) {
+  return jni_text(env, fbv_exact::measure_box());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeDistanceExact(JNIEnv* env, jobject,
                                                                    jstring path, jint max_bytes,
                                                                    jint max_ms) {

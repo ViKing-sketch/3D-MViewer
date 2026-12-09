@@ -19,6 +19,8 @@ class OcctProbe {
 
     private external fun nativeMeasureExact(): String
 
+    private external fun nativeMeasureBox(): String
+
     private external fun nativeDistanceExact(path: String, maxBytes: Int, maxMillis: Int): String
 
     fun run(context: Context): String {
@@ -90,6 +92,15 @@ class OcctProbe {
         return try {
             System.loadLibrary("occt_probe_jni")
             nativeMeasureExact()
+        } catch (error: Throwable) {
+            "measure=fail reason=jni\n"
+        }
+    }
+
+    fun measureBox(): String {
+        return try {
+            System.loadLibrary("occt_probe_jni")
+            nativeMeasureBox()
         } catch (error: Throwable) {
             "measure=fail reason=jni\n"
         }
