@@ -1,3 +1,4 @@
+#include "exact_session.hpp"
 #include "probe_run.hpp"
 
 #include <BinTools.hxx>
@@ -78,4 +79,45 @@ Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeReadBrep(JNIEnv* env, jobje
   const std::string text = read_brep_text(chars, max_bytes, max_ms);
   if (path != nullptr) env->ReleaseStringUTFChars(path, chars);
   return env->NewStringUTF(text.c_str());
+}
+
+namespace {
+
+std::string jni_path(JNIEnv* env, jstring path) {
+  if (path == nullptr) return {};
+  const char* chars = env->GetStringUTFChars(path, nullptr);
+  std::string copy = chars != nullptr ? chars : "";
+  env->ReleaseStringUTFChars(path, chars);
+  return copy;
+}
+
+jstring jni_text(JNIEnv* env, const std::string& text) {
+  return env->NewStringUTF(text.c_str());
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeLoadExact(JNIEnv* env, jobject, jstring path,
+                                                               jint max_bytes, jint max_ms) {
+  const std::string file = jni_path(env, path);
+  return jni_text(env, fbv_exact::load_file(file.c_str(), max_bytes, max_ms));
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeDropExact(JNIEnv* env, jobject) {
+  return jni_text(env, fbv_exact::drop());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeMeasureExact(JNIEnv* env, jobject) {
+  return jni_text(env, fbv_exact::measure());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_fieldbim_field_1bim_1viewer_OcctProbe_nativeDistanceExact(JNIEnv* env, jobject,
+                                                                   jstring path, jint max_bytes,
+                                                                   jint max_ms) {
+  const std::string file = jni_path(env, path);
+  return jni_text(env, fbv_exact::distance_to(file.c_str(), max_bytes, max_ms));
 }
