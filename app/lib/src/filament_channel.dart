@@ -100,6 +100,21 @@ class FilamentCommands {
     return channel.invokeMethod<void>('setSection', section.toJson());
   }
 
+  /// Loads [root], then sends [section] again.
+  ///
+  /// `load` rebuilds the scene. A same-path reload and a floor×discipline tile
+  /// switch both call it. The native side must keep the requested plane, and
+  /// Flutter sends that same plane again after the load so the open panel
+  /// keeps cutting the new tile.
+  Future<void> loadWithSection(
+    String root,
+    SectionView section, {
+    List<int>? elements,
+  }) async {
+    await load(root, elements: elements);
+    await setSection(section);
+  }
+
   /// Live orbit or walk eye, in Filament Y-up metres. Null when this target
   /// has no platform view.
   Future<FilamentCamera?> cameraPose() async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -145,12 +146,23 @@ class FilamentViewportState extends State<FilamentViewport> {
     if ((oldWidget.bottomInset - widget.bottomInset).abs() > 0.001) {
       _commands?.setFitInset(widget.bottomInset);
     }
-    if (oldWidget.section != widget.section) _pushSection();
     if (oldWidget.walk != widget.walk) _pushWalk();
     if (widget.rootPath != null &&
         (oldWidget.rootPath != widget.rootPath ||
             oldWidget.tileKey != widget.tileKey)) {
-      _commands?.load(widget.rootPath!, elements: widget.tileElements);
+      final commands = _commands;
+      final root = widget.rootPath;
+      if (commands != null && root != null) {
+        unawaited(
+          commands.loadWithSection(
+            root,
+            widget.section,
+            elements: widget.tileElements,
+          ),
+        );
+      }
+    } else if (oldWidget.section != widget.section) {
+      _pushSection();
     }
   }
 
@@ -191,10 +203,13 @@ class FilamentViewportState extends State<FilamentViewport> {
     // if layout measures a different collapsed height.
     await commands.setFitInset(widget.bottomInset);
     if (widget.rootPath != null) {
-      await commands.load(widget.rootPath!, elements: widget.tileElements);
+      await commands.loadWithSection(
+        widget.rootPath!,
+        widget.section,
+        elements: widget.tileElements,
+      );
     }
     await _pushState();
-    await _pushSection();
     await _pushWalk();
     if (widget.walk.enabled && _walkAxes != WalkAxes.zero) {
       final pending = _walkAxes;

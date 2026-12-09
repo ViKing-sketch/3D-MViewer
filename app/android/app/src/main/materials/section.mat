@@ -28,6 +28,14 @@ material {
     ]
 }
 
+// Present so matc marks a custom depth shader (MAT_CSDP). Without vertex code
+// the picking pass uses Filament's default depth program and does not discard,
+// so a tap still hits clipped triangles.
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+    }
+}
+
 fragment {
     bool sectionOut(vec3 p, vec4 plane) {
         if (dot(p, plane.xyz) > plane.w) {

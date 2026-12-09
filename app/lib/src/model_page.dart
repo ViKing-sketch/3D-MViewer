@@ -1431,13 +1431,17 @@ class _ModelPageState extends State<ModelPage>
   }
 
   Widget _sectionFrame(Widget viewport) {
-    if (!_section.enabled) return viewport;
+    // The platform view stays in this stack whether the clip is on or off.
+    // Moving it into the stack only when the clip turns on recreates the
+    // Android view, and the new view's load used to drop the clip.
     return LayoutBuilder(
       builder: (context, constraints) {
+        final enabled = _section.enabled;
         final portrait =
             constraints.maxHeight > constraints.maxWidth &&
             constraints.maxWidth < 1100;
         final sideRail =
+            enabled &&
             !portrait &&
             constraints.maxWidth > constraints.maxHeight &&
             constraints.maxHeight < 560;
@@ -1451,7 +1455,7 @@ class _ModelPageState extends State<ModelPage>
                 width: 208,
                 child: _sectionPanel(widget.strings, stacked: true),
               )
-            else
+            else if (enabled)
               Positioned(
                 left: 8,
                 right: 8,
