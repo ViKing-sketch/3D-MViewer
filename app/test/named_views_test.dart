@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
-  test('a named view stays beside the package and out of sync', () {
+  test('a named view stays beside the package and is listed for sync', () {
     final root = Directory.systemTemp.createTempSync('fbv-views-');
     final package = Directory(p.join(root.path, 'model'))..createSync();
     final manifest = File(p.join(package.path, 'manifest.json'))
@@ -110,7 +110,7 @@ void main() {
     final catalog = syncCatalog(root.path);
     expect(
       catalog.files.map((file) => file.path),
-      isNot(contains('model.views.json')),
+      contains('model.views.json'),
     );
     expect(
       catalog.files.map((file) => file.path),

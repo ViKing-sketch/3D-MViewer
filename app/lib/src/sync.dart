@@ -145,6 +145,9 @@ SyncManifest syncCatalog(String rootPath) {
     _addFile(files, root.path, '$name.remarks.json');
     _addTree(files, root.path, '$name.remarks');
     _addFile(files, root.path, '$name.bcf');
+    // Named views sit beside the package as `<package>.views.json`. A views
+    // file with no package in this folder is not a catalogue entry.
+    _addFile(files, root.path, '$name.views.json');
   }
   files.sort((a, b) => a.path.compareTo(b.path));
   return SyncManifest(files);
